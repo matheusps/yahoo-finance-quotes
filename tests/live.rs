@@ -1,7 +1,7 @@
 //! Checks against the real site: `cargo test --test live -- --ignored`
 
 use jiff::civil::date;
-use yahoo_finance_rs::{Error, YahooFinance};
+use yahoo_finance_quotes::{Error, YahooFinance};
 
 #[tokio::test]
 #[ignore = "needs network"]

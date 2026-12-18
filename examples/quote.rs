@@ -2,7 +2,7 @@
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let yahoo = yahoo_finance_rs::YahooFinance::new()?;
+    let yahoo = yahoo_finance_quotes::YahooFinance::new()?;
     let symbols: Vec<String> = std::env::args().skip(1).collect();
     for (symbol, result) in symbols.iter().zip(yahoo.stocks(&symbols).await) {
         let stock = match result {

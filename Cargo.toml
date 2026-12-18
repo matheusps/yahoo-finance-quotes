@@ -1,5 +1,5 @@
 [package]
-name = "yahoo-finance-rs"
+name = "yahoo-finance-quotes"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
@@ -7,8 +7,8 @@ description = "Fetch stock data by ticker by scraping Yahoo Finance pages"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/matheusps/yahoo-finance-rs"
 readme = "README.md"
-# The name belongs to another crate on crates.io. Rename before publishing.
-publish = false
+keywords = ["yahoo", "finance", "stocks", "quotes", "scraper"]
+categories = ["api-bindings", "finance"]
 
 [dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }

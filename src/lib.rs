@@ -1,8 +1,8 @@
 //! Stock data by ticker, scraped from the public Yahoo Finance web pages.
 //!
 //! ```no_run
-//! # async fn run() -> Result<(), yahoo_finance_rs::Error> {
-//! let yahoo = yahoo_finance_rs::YahooFinance::new()?;
+//! # async fn run() -> Result<(), yahoo_finance_quotes::Error> {
+//! let yahoo = yahoo_finance_quotes::YahooFinance::new()?;
 //!
 //! let stock = yahoo.stock("AAPL").await?;
 //! println!("{} {} {:?}", stock.symbol, stock.price, stock.currency);

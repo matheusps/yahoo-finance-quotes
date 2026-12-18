@@ -1,4 +1,4 @@
-# yahoo-finance-rs
+# yahoo-finance-quotes
 
 Async Rust library that gets stock data by ticker, scraped from the public Yahoo Finance pages. No API key.
 
@@ -6,19 +6,19 @@ Async Rust library that gets stock data by ticker, scraped from the public Yahoo
 
 ```toml
 [dependencies]
-yahoo-finance-rs = { git = "https://github.com/matheusps/yahoo-finance-rs" }
+yahoo-finance-quotes = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-This is not the crate of the same name on crates.io, so use the git dependency. Needs Rust 1.88 or later.
+Needs Rust 1.88 or later.
 
 ## Use
 
 ```rust
-use yahoo_finance_rs::YahooFinance;
+use yahoo_finance_quotes::YahooFinance;
 
 #[tokio::main]
-async fn main() -> Result<(), yahoo_finance_rs::Error> {
+async fn main() -> Result<(), yahoo_finance_quotes::Error> {
     let yahoo = YahooFinance::new()?;
 
     let stock = yahoo.stock("AAPL").await?;
@@ -40,10 +40,10 @@ async fn main() -> Result<(), yahoo_finance_rs::Error> {
 | `history(ticker)` | One year of daily prices, dividends and splits |
 | `history_between(ticker, start, end)` | The same for a date range, both ends included |
 
-Dates use [`jiff`](https://docs.rs/jiff), re-exported as `yahoo_finance_rs::jiff`:
+Dates use [`jiff`](https://docs.rs/jiff), re-exported as `yahoo_finance_quotes::jiff`:
 
 ```rust
-use yahoo_finance_rs::jiff::civil::date;
+use yahoo_finance_quotes::jiff::civil::date;
 
 let august = yahoo.history_between("AAPL", date(2020, 8, 1), date(2020, 8, 31)).await?;
 ```

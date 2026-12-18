@@ -15,7 +15,7 @@ use tokio::{
     net::TcpListener,
     task::JoinHandle,
 };
-use yahoo_finance_rs::{Error, YahooFinance};
+use yahoo_finance_quotes::{Error, YahooFinance};
 
 /// Answers one request, then gives back its request line.
 async fn serve(status: &str, headers: &str, body: &str) -> (YahooFinance, JoinHandle<String>) {
