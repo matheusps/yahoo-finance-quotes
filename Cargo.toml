@@ -1,6 +1,6 @@
 [package]
 name = "yahoo-finance-quotes"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.88"
 description = "Fetch stock data by ticker by scraping Yahoo Finance pages"
@@ -9,6 +9,11 @@ repository = "https://github.com/matheusps/yahoo-finance-quotes"
 readme = "README.md"
 keywords = ["yahoo", "finance", "stocks", "quotes", "scraper"]
 categories = ["api-bindings", "finance"]
+# These are for working on this repository, not for using the crate.
+exclude = [".github", "AGENTS.md", "CLAUDE.md"]
+
+[lints.rust]
+missing_docs = "warn"
 
 [dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }

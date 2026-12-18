@@ -1,6 +1,10 @@
 use std::time::Duration;
 
 /// Everything that can go wrong when fetching a ticker.
+///
+/// Waiting and trying again can help with [`RateLimited`](Error::RateLimited),
+/// [`Status`](Error::Status) from 500 up and [`Http`](Error::Http). The others fail the
+/// same way every time.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -13,14 +17,15 @@ pub enum Error {
     #[error("invalid date range")]
     InvalidDateRange,
 
-    /// Yahoo has no page for this ticker.
+    /// Yahoo has no page for this ticker. The exchange suffix may be missing, like the
+    /// `.SA` in `PETR4.SA`.
     #[error("ticker {0:?} not found on Yahoo Finance")]
     NotFound(String),
 
-    /// Yahoo answered 429. Wait before asking again.
+    /// Yahoo answered 429. Stop sending requests and wait before asking again.
     #[error("rate limited by Yahoo Finance")]
     RateLimited {
-        /// The wait Yahoo asked for, when it gave one in seconds.
+        /// The wait Yahoo asked for; `None` when it gave none, so have a default of your own.
         retry_after: Option<Duration>,
     },
 
@@ -36,7 +41,8 @@ pub enum Error {
     #[error("request failed: {0}")]
     Http(#[from] reqwest::Error),
 
-    /// The page did not have the expected structure; Yahoo probably changed it.
+    /// The page did not have the expected structure. Yahoo probably changed it: look for a
+    /// newer version of this crate.
     #[error("could not parse the Yahoo Finance page: {0}")]
     Parse(String),
 }

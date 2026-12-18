@@ -1,25 +1,8 @@
-//! Stock data by ticker, scraped from the public Yahoo Finance web pages.
-//!
-//! ```no_run
-//! # async fn run() -> Result<(), yahoo_finance_quotes::Error> {
-//! let yahoo = yahoo_finance_quotes::YahooFinance::new()?;
-//!
-//! let stock = yahoo.stock("AAPL").await?;
-//! println!("{} {} {:?}", stock.symbol, stock.price, stock.currency);
-//!
-//! let history = yahoo.history("AAPL").await?;
-//! println!("{} trading days", history.prices.len());
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! Not affiliated with Yahoo. The data can be late, old or wrong; nothing here is
-//! investment advice.
-//!
-//! Tickers use Yahoo's notation: `AAPL`, `BRK-B`, `PETR4.SA`, `^GSPC`, `BTC-USD`.
+#![doc = include_str!("../README.md")]
 
 mod client;
 mod error;
+mod indicator;
 mod model;
 mod parse;
 
@@ -28,6 +11,7 @@ pub use client::YahooFinance;
 pub use jiff;
 
 pub use error::Error;
+pub use indicator::{Indicator, IndicatorValue, Language, LocalizedIndicator};
 pub use model::{
     Allocation, AnnualReturn, Dividend, Financials, Fund, History, Holding, PriceBar, Profile,
     Returns, Split, Stock, TrailingReturns, Weight,

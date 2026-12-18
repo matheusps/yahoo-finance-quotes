@@ -13,7 +13,13 @@ const BASE_URL: &str = "https://finance.yahoo.com";
 const DEFAULT_MAX_CONCURRENT: usize = 4;
 const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
-/// Yahoo Finance scraper. Cheap to clone; reuse one to share its connections.
+/// The entry point: fetches tickers from Yahoo Finance.
+///
+/// Create one and share it by reference or clone; clones are cheap and reuse the same
+/// connections. Its methods must run inside a Tokio runtime.
+///
+/// Each ticker costs one request, which takes around a second. Nothing is cached or
+/// retried.
 #[derive(Debug, Clone)]
 pub struct YahooFinance {
     http: reqwest::Client,
@@ -22,7 +28,7 @@ pub struct YahooFinance {
 }
 
 impl YahooFinance {
-    /// A scraper with a 30 second timeout.
+    /// A client with a 30 second timeout. Makes no request, so it rarely fails.
     pub fn new() -> Result<Self, Error> {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
@@ -43,7 +49,9 @@ impl YahooFinance {
         }
     }
 
-    /// Points the scraper at another server, such as a mock one in tests.
+    /// Sends requests to another server, such as a mock one in tests. It has to answer with
+    /// pages shaped like Yahoo's; to test code that only uses the results, build a [`Stock`]
+    /// from JSON instead.
     pub fn with_base_url(mut self, base_url: Url) -> Self {
         self.base_url = base_url;
         self
@@ -56,7 +64,10 @@ impl YahooFinance {
         self
     }
 
-    /// Current price, statistics, company profile and financials of a ticker.
+    /// Current price, statistics, returns, profile, financials and fund details of a ticker.
+    ///
+    /// `symbol` is an exact Yahoo ticker such as `PETR4.SA`, in any case. Company names
+    /// are not searched. Use [`stocks`](Self::stocks) for more than one.
     pub async fn stock(&self, symbol: &str) -> Result<Stock, Error> {
         let symbol = validate(symbol)?;
         let url = self.url(&["quote", symbol, ""])?;
@@ -93,7 +104,7 @@ impl YahooFinance {
             .await
     }
 
-    /// Daily prices, dividends and splits over the last year.
+    /// Daily prices, dividends and splits over the last year, up to today.
     pub async fn history(&self, symbol: &str) -> Result<History, Error> {
         let symbol = validate(symbol)?;
         let url = self.url(&["quote", symbol, "history", ""])?;
@@ -101,6 +112,9 @@ impl YahooFinance {
     }
 
     /// Daily prices, dividends and splits from `start` to `end`, both included.
+    ///
+    /// A range without trading days gives an empty [`History`], not an error. Decades fit
+    /// in one call.
     pub async fn history_between(
         &self,
         symbol: &str,
