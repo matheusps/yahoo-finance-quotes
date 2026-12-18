@@ -131,28 +131,48 @@ impl Indicator {
     /// Finds an indicator by any of its names: the usual one, a common variation or the
     /// field. Case, accents, spaces and punctuation do not matter.
     ///
+    /// "Dividend Yield" finds the one paid over the last 12 months, as Brazilians use it; only
+    /// the exact field name `dividend_yield` finds Yahoo's projection.
+    ///
     /// ```
     /// use yahoo_finance_quotes::Indicator;
     ///
     /// assert_eq!(Indicator::find("P/VP"), Some(Indicator::PriceToBook));
     /// assert_eq!(Indicator::find("preço sobre lucro"), Some(Indicator::TrailingPe));
-    /// assert_eq!(Indicator::find("dy"), Some(Indicator::DividendYield));
+    /// assert_eq!(Indicator::find("dy"), Some(Indicator::TrailingDividendYield));
     /// assert_eq!(Indicator::find("trailing_pe"), Some(Indicator::TrailingPe));
     /// assert_eq!(Indicator::find("vacância"), None);
     /// ```
     pub fn find(name: &str) -> Option<Self> {
-        let wanted = normalize(name);
-        Self::ALL.iter().copied().find(|indicator| {
-            [indicator.field(), indicator.name(Language::PtBr)]
+        let find = |matches: &dyn Fn(Self) -> bool| {
+            Self::ALL
                 .iter()
-                .chain(indicator.aliases())
-                .any(|name| normalize(name) == wanted)
-        })
+                .copied()
+                .find(|indicator| matches(*indicator))
+        };
+        let wanted = normalize(name);
+        // The exact field goes first because `dividend_yield` is Yahoo's projection, while
+        // "Dividend Yield" in Brazil is what was paid.
+        find(&|indicator| indicator.field() == name)
+            .or_else(|| find(&|indicator| indicator.has_name(&wanted)))
+            .or_else(|| find(&|indicator| normalize(indicator.field()) == wanted))
+    }
+
+    /// Whether a name other than the field, once normalized, is `wanted`.
+    fn has_name(self, wanted: &str) -> bool {
+        normalize(self.name(Language::PtBr)) == wanted
+            || self
+                .aliases()
+                .iter()
+                .any(|alias| normalize(alias) == wanted)
     }
 }
 
 impl Stock {
-    /// One indicator, named and formatted for `language`; `None` when Yahoo has no value.
+    /// One indicator, named and formatted for `language`; `None` when there is no value.
+    ///
+    /// For the dividend yield (DY) of a stock, get it with
+    /// [`stock_with_dividends`](crate::YahooFinance::stock_with_dividends).
     pub fn indicator(
         &self,
         indicator: Indicator,
@@ -298,16 +318,24 @@ indicators! {
         pt_br: "P/VP", "Preço dividido pelo valor patrimonial por ação ou cota. Depende da data do último balanço, que em FIIs pode ser de anos atrás.",
         ["P/VPA", "preço/valor patrimonial", "preço sobre valor patrimonial"]
     }
-    DividendYield "dividend_yield" |s| {
+    TrailingDividendYield "trailing_dividend_yield" |s| {
         let fund = s.fund.as_ref().and_then(|fund| fund.distribution_yield);
-        Some(Reading::Percent(s.dividend_yield.or(fund)?))
+        Some(Reading::Percent(s.trailing_dividend_yield.or(fund)?))
     }, {
-        pt_br: "Dividend Yield", "Dividendos anuais sobre o preço. Em ações e FIIs o Yahoo projeta o próximo ano; sites brasileiros costumam somar os últimos 12 meses, o que pode dar outro valor.",
-        ["DY", "yield", "rendimento de dividendos", "retorno em dividendos"]
+        pt_br: "Dividend Yield", "Dividendos pagos nos últimos 12 meses sobre o preço atual.",
+        ["DY", "yield", "DY 12 meses", "rendimento de dividendos", "retorno em dividendos"]
+    }
+    TrailingDividendRate "trailing_dividend_rate" |s| s.money(s.trailing_dividend_rate), {
+        pt_br: "Dividendos em 12 meses", "Dividendos por ação ou cota pagos nos últimos 12 meses.",
+        ["dividendo por ação", "dividendo por cota", "dividendos por ação", "dividendos por cota", "dividendos pagos", "DPA"]
+    }
+    DividendYield "dividend_yield" |s| Some(Reading::Percent(s.dividend_yield?)), {
+        pt_br: "Dividend Yield projetado", "Projeção do Yahoo para o próximo ano. Costuma ignorar dividendos e JCP extraordinários e ficar muito abaixo do real em ações brasileiras; prefira o Dividend Yield de 12 meses.",
+        ["DY projetado", "yield projetado"]
     }
     DividendRate "dividend_rate" |s| s.money(s.dividend_rate), {
-        pt_br: "Dividendo anual por ação", "Dividendos por ação ou cota esperados para o próximo ano.",
-        ["dividendo por ação", "dividendo por cota", "DPA"]
+        pt_br: "Dividendo anual projetado", "Projeção do Yahoo por ação ou cota para o próximo ano. Costuma ignorar dividendos e JCP extraordinários.",
+        ["dividendo projetado"]
     }
     PayoutRatio "payout_ratio" |s| Some(Reading::Percent(s.payout_ratio?)), {
         pt_br: "Payout", "Parte do lucro distribuída em dividendos.",
@@ -484,15 +512,29 @@ mod tests {
     fn no_name_means_two_indicators() {
         let mut seen: HashMap<String, Indicator> = HashMap::new();
         for &indicator in Indicator::ALL {
-            let names = [indicator.field(), indicator.name(Language::PtBr)];
-            for name in names.iter().chain(indicator.aliases()) {
-                let name = normalize(name);
-                assert!(!name.is_empty());
-                let first = *seen.entry(name.clone()).or_insert(indicator);
+            assert_eq!(Indicator::find(indicator.field()), Some(indicator));
+            let name = indicator.name(Language::PtBr);
+            for name in [name].iter().chain(indicator.aliases()) {
+                let first = *seen.entry(normalize(name)).or_insert(indicator);
                 assert_eq!(first, indicator, "{name:?} is ambiguous");
-                assert_eq!(Indicator::find(&name), Some(indicator));
+                assert_eq!(Indicator::find(name), Some(indicator));
             }
         }
+    }
+
+    #[test]
+    fn dividend_yield_in_portuguese_is_what_was_paid() {
+        for name in ["Dividend Yield", "dividend yield", "DY", "dy"] {
+            assert_eq!(
+                Indicator::find(name),
+                Some(Indicator::TrailingDividendYield),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            Indicator::find("dividend_yield"),
+            Some(Indicator::DividendYield)
+        );
     }
 
     #[test]

@@ -80,6 +80,9 @@ pub(crate) fn stock(html: &str) -> Result<Stock, Error> {
         enterprise_value: stats.float("enterpriseValue"),
         balance_sheet_date: stats.date("mostRecentQuarter"),
 
+        // These two come from the history page.
+        trailing_dividend_rate: None,
+        trailing_dividend_yield: None,
         dividend_rate: detail.float("dividendRate"),
         dividend_yield: detail.float("dividendYield"),
         payout_ratio: detail.float("payoutRatio"),

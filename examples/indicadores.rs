@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ticker = args.next().ok_or("informe um ticker")?;
     let names: Vec<String> = args.collect();
 
-    let stock = YahooFinance::new()?.stock(&ticker).await?;
+    let stock = YahooFinance::new()?.stock_with_dividends(&ticker).await?;
     if names.is_empty() {
         for item in stock.indicators(Language::PtBr) {
             println!("{:<34}{}", item.name, item.text);

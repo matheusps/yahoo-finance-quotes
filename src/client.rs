@@ -2,6 +2,7 @@ use std::{panic, sync::OnceLock, time::Duration};
 
 use futures_util::{StreamExt, stream};
 use jiff::{
+    Timestamp, ToSpan,
     civil::{Date, Time},
     tz::Offset,
 };
@@ -57,7 +58,8 @@ impl YahooFinance {
         self
     }
 
-    /// How many requests one call to [`stocks`](Self::stocks) makes at a time: 4 unless
+    /// How many requests [`stocks`](Self::stocks) and
+    /// [`stocks_with_dividends`](Self::stocks_with_dividends) make at a time: 4 unless
     /// set here, and at least 1. A higher number makes Yahoo's rate limit more likely.
     pub fn with_max_concurrent(mut self, max_concurrent: usize) -> Self {
         self.max_concurrent = max_concurrent.max(1);
@@ -74,12 +76,48 @@ impl YahooFinance {
         parse::stock(&self.fetch(url, symbol).await?)
     }
 
+    /// Like [`stock`](Self::stock), and also fills in
+    /// [`trailing_dividend_rate`](Stock::trailing_dividend_rate) and
+    /// [`trailing_dividend_yield`](Stock::trailing_dividend_yield) from the dividends paid
+    /// over the last 12 months. Makes two requests.
+    pub async fn stock_with_dividends(&self, symbol: &str) -> Result<Stock, Error> {
+        let mut stock = self.stock(symbol).await?;
+        let history = self.history(symbol).await?;
+        let today = Offset::UTC.to_datetime(Timestamp::now()).date();
+        let year_ago = today.saturating_sub(1.year());
+        let paid = history
+            .dividends
+            .iter()
+            .filter(|dividend| dividend.date > year_ago)
+            .fold(0.0, |total, dividend| total + dividend.amount);
+        stock.trailing_dividend_rate = Some(paid);
+        stock.trailing_dividend_yield = (stock.price > 0.0).then(|| paid / stock.price);
+        Ok(stock)
+    }
+
     /// Like [`stock`](Self::stock) for many tickers, several at a time.
     ///
     /// Gives one result per ticker, in the same order. One ticker failing does not affect
     /// the others, except that after a [`RateLimited`](Error::RateLimited) the remaining
     /// tickers get that error too, without being requested.
     pub async fn stocks<S: AsRef<str>>(&self, symbols: &[S]) -> Vec<Result<Stock, Error>> {
+        self.fetch_many(symbols, false).await
+    }
+
+    /// Like [`stocks`](Self::stocks), with the dividends of
+    /// [`stock_with_dividends`](Self::stock_with_dividends). Makes two requests per ticker.
+    pub async fn stocks_with_dividends<S: AsRef<str>>(
+        &self,
+        symbols: &[S],
+    ) -> Vec<Result<Stock, Error>> {
+        self.fetch_many(symbols, true).await
+    }
+
+    async fn fetch_many<S: AsRef<str>>(
+        &self,
+        symbols: &[S],
+        with_dividends: bool,
+    ) -> Vec<Result<Stock, Error>> {
         let rate_limit = OnceLock::new();
         // Collected because a lazy iterator held across the await would keep callers from
         // spawning this future. The requests only start when polled.
@@ -90,7 +128,11 @@ impl YahooFinance {
                 if let Some(&retry_after) = rate_limit.get() {
                     return Err(Error::RateLimited { retry_after });
                 }
-                let result = self.stock(symbol).await;
+                let result = if with_dividends {
+                    self.stock_with_dividends(symbol).await
+                } else {
+                    self.stock(symbol).await
+                };
                 if let Err(Error::RateLimited { retry_after }) = result {
                     // Already set if another request got there first.
                     let _ = rate_limit.set(retry_after);

@@ -100,9 +100,24 @@ pub struct Stock {
     /// it can be years old. `None` means Yahoo does not say, not that they are recent.
     pub balance_sheet_date: Option<Date>,
 
-    /// Dividend per share expected over the next year, in `currency`.
+    /// Dividends per share paid over the last 12 months, in `currency`.
+    ///
+    /// Filled in only by [`stock_with_dividends`](crate::YahooFinance::stock_with_dividends)
+    /// and [`stocks_with_dividends`](crate::YahooFinance::stocks_with_dividends), as it
+    /// takes the price history. Zero when none were paid.
+    pub trailing_dividend_rate: Option<f64>,
+    /// `trailing_dividend_rate` over `price`, as a fraction: `0.1136` is 11.36%. This is the
+    /// yield (DY) that Brazilian sites usually show.
+    pub trailing_dividend_yield: Option<f64>,
+    /// Dividend per share Yahoo projects for the next year, in `currency`. See the warning
+    /// on `dividend_yield`.
     pub dividend_rate: Option<f64>,
-    /// Expected yearly dividend over the previous close, as a fraction: `0.0989` is 9.89%.
+    /// Dividend Yahoo projects for the next year over the previous close, as a fraction:
+    /// `0.0989` is 9.89%.
+    ///
+    /// **Far too low for companies that pay irregular dividends**, as it can count only the
+    /// regular ones: it was 1.61% for `BBDC4.SA` when 11.36% had been paid in 12 months.
+    /// Use `trailing_dividend_yield` for Brazilian stocks.
     /// Funds report [`Fund::distribution_yield`] instead.
     pub dividend_yield: Option<f64>,
     /// Share of earnings paid as dividends, as a fraction.

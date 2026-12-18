@@ -32,6 +32,7 @@ It needs a Tokio runtime and Rust 1.88 or later.
 | --- | --- | --- |
 | One ticker now | `yahoo.stock("AAPL").await` | `Result<Stock, Error>` |
 | Many tickers now | `yahoo.stocks(&["AAPL", "MSFT"]).await` | `Vec<Result<Stock, Error>>`, in the same order |
+| The same with the yield actually paid | `yahoo.stock_with_dividends("BBDC4.SA").await`, `yahoo.stocks_with_dividends(&[...]).await` | The same, with `trailing_dividend_yield` filled in; two requests per ticker |
 | The last year, daily | `yahoo.history("AAPL").await` | `Result<History, Error>` |
 | A date range, daily | `yahoo.history_between("AAPL", start, end).await` | `Result<History, Error>`, both dates included |
 
@@ -54,7 +55,7 @@ Pass the exact Yahoo ticker. Outside the US it ends in a suffix for the exchange
 - **`None` means Yahoo has no value.** Show it as missing rather than as zero. Only `symbol` and `price` are always there.
 - **Money is in `stock.currency`**, except `stock.financials`, which has its own `currency`.
 - **Fundamentals can be years old**, above all for Brazilian FIIs. Trust `price_to_book`, `book_value`, `trailing_pe`, `trailing_eps` and `financials` only when `balance_sheet_date` is recent. `None` there means the age is unknown.
-- **Yield depends on the kind.** Stocks and FIIs have `stock.dividend_yield`; funds have `fund.distribution_yield`. If the one that applies is `None`, the yield is unknown.
+- **`stock.dividend_yield` can be far too low.** It is Yahoo's projection, which can leave out irregular dividends: 1.61% for `BBDC4.SA`, when 11.36% had been paid in 12 months. For Brazilian stocks, and whenever it matters, call `stock_with_dividends` and read `trailing_dividend_yield`. US funds have `fund.distribution_yield`.
 - **Brazilian ETFs look like stocks.** For `BOVA11.SA`, `quote_type` is `EQUITY`, `fund` is `None`, and `trailing_pe` is wrong. Price, `returns` and history are fine. The ones checked also had no `profile`, unlike companies and FIIs, but your own list of tickers is the safer way to tell them apart.
 - **`stock.returns` leaves dividends out.** For returns with dividends, compare `adj_close` values from the history, or use `fund.trailing_returns`.
 
@@ -129,10 +130,8 @@ assert_eq!(recent_price_to_book(&stock, today), None);
 use yahoo_finance_quotes::Stock;
 
 fn yearly_yield(stock: &Stock) -> Option<f64> {
-    match &stock.fund {
-        Some(fund) => fund.distribution_yield,
-        None => stock.dividend_yield,
-    }
+    // Filled in by `stock_with_dividends`, for stocks and funds alike.
+    stock.trailing_dividend_yield
 }
 
 fn expense_ratio(stock: &Stock) -> Option<f64> {
@@ -160,12 +159,12 @@ fn answer(stock: &Stock, name: &str) -> String {
 }
 
 let stock: Stock = serde_json::from_str(
-    r#"{"symbol": "PETR4.SA", "price": 40.68, "currency": "BRL", "price_to_book": 1.04, "dividend_yield": 0.0914}"#,
+    r#"{"symbol": "PETR4.SA", "price": 40.68, "currency": "BRL", "price_to_book": 1.04, "trailing_dividend_yield": 0.1198}"#,
 )
 .unwrap();
 assert_eq!(answer(&stock, "P/VP"), "P/VP: 1,04");
 assert_eq!(answer(&stock, "cotação"), "Cotação: R$ 40,68");
-assert_eq!(answer(&stock, "dy"), "Dividend Yield: 9,14%");
+assert_eq!(answer(&stock, "dy"), "Dividend Yield: 11,98%");
 ```
 
 `stock.indicators(Language::PtBr)` lists every indicator that has a value. Each serializes to JSON with its name, text, raw value and a description in Portuguese, ready to hand to a language model.
@@ -174,11 +173,12 @@ assert_eq!(answer(&stock, "dy"), "Dividend Yield: 9,14%");
 | --- | --- |
 | `trailing_pe`, `price_to_book` | P/L, P/VP |
 | `trailing_eps`, `book_value` | LPA, VPA |
-| `dividend_yield` (`fund.distribution_yield` for funds) | Dividend Yield, DY |
+| `trailing_dividend_yield` | Dividend Yield, DY |
+| `dividend_yield` | Dividend Yield projetado |
 | `financials.profit_margin`, `financials.return_on_equity` | Margem líquida, ROE |
 | `market_cap`, `enterprise_value` | Valor de mercado, Valor da firma |
 
-`Indicator::ALL` has the rest. The values are still Yahoo's: its DY for stocks and FIIs looks a year ahead, while Brazilian sites usually add up the last 12 months.
+`Indicator::ALL` has the rest. DY means the dividends paid in the last 12 months, as on Brazilian sites, so get the stock with `stock_with_dividends`; after a plain `stock` call, DY has no value except for US funds.
 
 ### Testing your code without the network
 

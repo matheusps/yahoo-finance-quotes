@@ -25,6 +25,21 @@ async fn companies() {
 
 #[tokio::test]
 #[ignore = "needs network"]
+async fn dividends_paid() {
+    let yahoo = YahooFinance::new().unwrap();
+    // Both pay every month, so a year without dividends means something broke.
+    for result in yahoo
+        .stocks_with_dividends(&["ITUB4.SA", "HGLG11.SA"])
+        .await
+    {
+        let stock = result.unwrap();
+        let paid = stock.trailing_dividend_yield.unwrap();
+        assert!((0.005..0.5).contains(&paid), "{} {paid}", stock.symbol);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs network"]
 async fn other_instruments() {
     let yahoo = YahooFinance::new().unwrap();
     for (symbol, kind) in [

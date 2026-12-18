@@ -16,6 +16,7 @@ The requests carry an honest user agent, and a 429 is reported to the caller. Ke
 - A missing value is `None`. An unexpected page structure is `Error::Parse`. A wrong number must never pass for a right one, which is why the history parser checks the column headers.
 - Yahoo sends modules that hold only metadata. `non_empty` turns them into `None`.
 - Yahoo repeats the all-time return for periods longer than a ticker's history. `returns` drops those.
+- Yahoo's `dividend_yield` can count only the regular dividends, so "DY" in Portuguese reads `trailing_dividend_yield` and has no value without it, never the projection.
 - Public structs that may gain fields are `#[non_exhaustive]`, and those with a `Default` are `#[serde(default)]`, so callers can build partial ones from JSON in tests.
 
 ## Adding a field

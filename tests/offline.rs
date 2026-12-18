@@ -8,14 +8,14 @@ use std::{
     time::Duration,
 };
 
-use jiff::civil::date;
+use jiff::{Timestamp, ToSpan, civil::date, tz::Offset};
 use serde_json::json;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     task::JoinHandle,
 };
-use yahoo_finance_quotes::{Error, YahooFinance};
+use yahoo_finance_quotes::{Error, Indicator, Language, YahooFinance};
 
 /// Answers one request, then gives back its request line.
 async fn serve(status: &str, headers: &str, body: &str) -> (YahooFinance, JoinHandle<String>) {
@@ -85,7 +85,9 @@ async fn serve_many() -> (YahooFinance, Arc<Load>) {
 
                 let request = String::from_utf8(request).unwrap();
                 let symbol = request.split('/').nth(2).unwrap();
+                let is_history = request.split('/').nth(3) == Some("history");
                 let (status, body) = match symbol {
+                    _ if is_history => ("200 OK", dividends_page()),
                     "NOPE" => ("404 Not Found", String::new()),
                     "LIMIT" => ("429 Too Many Requests\r\nretry-after: 7", String::new()),
                     _ => (
@@ -340,6 +342,37 @@ async fn fetches_many_in_order_within_the_limit() {
     assert_eq!(summary, ["A", "B", "not found", "C", "invalid", "D"]);
     assert_eq!(load.total.load(SeqCst), 5);
     assert_eq!(load.peak.load(SeqCst), 2);
+}
+
+/// A dividend 13 months ago and two within the last 12.
+fn dividends_page() -> String {
+    let today = Offset::UTC.to_datetime(Timestamp::now()).date();
+    let rows: String = [(1, 0.25), (11, 0.05), (13, 9.0)]
+        .iter()
+        .map(|(months, amount)| {
+            let date = today.saturating_sub(months.months()).strftime("%b %d, %Y");
+            format!("<tr><td>{date}</td><td><span>{amount}</span> Dividend TIP</td></tr>")
+        })
+        .collect();
+    history_page(&rows)
+}
+
+#[tokio::test]
+async fn adds_up_dividends_of_the_last_12_months() {
+    let (yahoo, load) = serve_many().await;
+    let plain = yahoo.stock("A").await.unwrap();
+    assert_eq!(plain.trailing_dividend_yield, None);
+    let dy = Indicator::find("DY").unwrap();
+    assert!(plain.indicator(dy, Language::PtBr).is_none());
+
+    let results = yahoo.stocks_with_dividends(&["A", "NOPE"]).await;
+    assert!(matches!(results[1], Err(Error::NotFound(_))));
+    let stock = results[0].as_ref().unwrap();
+    // The price is 1.5.
+    assert!((stock.trailing_dividend_rate.unwrap() - 0.3).abs() < 1e-9);
+    assert!((stock.trailing_dividend_yield.unwrap() - 0.2).abs() < 1e-9);
+    assert_eq!(stock.indicator(dy, Language::PtBr).unwrap().text, "20,00%");
+    assert_eq!(load.total.load(SeqCst), 4);
 }
 
 #[tokio::test]
