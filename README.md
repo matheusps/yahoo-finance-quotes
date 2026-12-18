@@ -100,6 +100,14 @@ Yahoo labels Brazilian ETFs such as `BOVA11.SA` as stocks and has no fund detail
 - Fundamentals can be years old for some tickers, such as Brazilian FIIs. Check `stock.balance_sheet_date` before relying on `price_to_book`, `trailing_pe` or `financials`.
 - Prices can be delayed. Check Yahoo's terms of service before using the data, especially commercially.
 
+## Releasing
+
+1. Raise `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and run the live tests.
+2. Commit and push to `main`.
+3. Tag that commit and push the tag, for example `git tag v0.1.1 && git push origin v0.1.1`.
+
+`release.yml` then runs the CI checks and publishes to crates.io through [trusted publishing](https://crates.io/docs/trusted-publishing), so no token is stored here.
+
 ## Disclaimer
 
 This project is not affiliated with, endorsed by or supported by Yahoo. "Yahoo" and "Yahoo Finance" are trademarks of their owner. The data can be late, old or wrong, and nothing here is investment advice.
