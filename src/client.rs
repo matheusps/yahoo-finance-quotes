@@ -2,7 +2,7 @@ use std::{panic, sync::OnceLock, time::Duration};
 
 use futures_util::{StreamExt, stream};
 use jiff::{
-    Timestamp, ToSpan,
+    Timestamp,
     civil::{Date, Time},
     tz::Offset,
 };
@@ -76,22 +76,16 @@ impl YahooFinance {
         parse::stock(&self.fetch(url, symbol).await?)
     }
 
-    /// Like [`stock`](Self::stock), and also fills in
-    /// [`trailing_dividend_rate`](Stock::trailing_dividend_rate) and
-    /// [`trailing_dividend_yield`](Stock::trailing_dividend_yield) from the dividends paid
-    /// over the last 12 months. Makes two requests.
+    /// Like [`stock`](Self::stock), and also fills in, from the dividends actually paid,
+    /// [`trailing_dividend_rate`](Stock::trailing_dividend_rate),
+    /// [`trailing_dividend_yield`](Stock::trailing_dividend_yield) and
+    /// [`trailing_payout_ratio`](Stock::trailing_payout_ratio). Makes two requests.
     pub async fn stock_with_dividends(&self, symbol: &str) -> Result<Stock, Error> {
         let mut stock = self.stock(symbol).await?;
-        let history = self.history(symbol).await?;
         let today = Offset::UTC.to_datetime(Timestamp::now()).date();
-        let year_ago = today.saturating_sub(1.year());
-        let paid = history
-            .dividends
-            .iter()
-            .filter(|dividend| dividend.date > year_ago)
-            .fold(0.0, |total, dividend| total + dividend.amount);
-        stock.trailing_dividend_rate = Some(paid);
-        stock.trailing_dividend_yield = (stock.price > 0.0).then(|| paid / stock.price);
+        let start = stock.dividends_needed_since(today);
+        let history = self.history_between(symbol, start, today).await?;
+        stock.add_dividends(&history.dividends, today);
         Ok(stock)
     }
 

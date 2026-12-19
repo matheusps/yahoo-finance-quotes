@@ -1,4 +1,4 @@
-use jiff::{Timestamp, civil::Date};
+use jiff::{Timestamp, ToSpan, civil::Date};
 use serde::{Deserialize, Serialize};
 
 /// A snapshot of one ticker.
@@ -30,7 +30,11 @@ pub struct Stock {
     pub quote_type: Option<String>,
     /// Display name of the exchange, e.g. `NasdaqGS` or `São Paulo`.
     pub exchange: Option<String>,
-    /// Currency of the prices, e.g. `USD`. Yahoo uses `GBp` for pence.
+    /// Currency of the prices, e.g. `USD`.
+    ///
+    /// London prices are in pence, `GBp`, but these fields are in pounds: `market_cap`,
+    /// `enterprise_value`, `trailing_eps`, `forward_eps`, `book_value` and `dividend_rate`.
+    /// The same goes for `ZAc` and `ILA`.
     pub currency: Option<String>,
     /// `REGULAR` while the exchange is open, otherwise `PRE`, `POST`, `CLOSED`, ...
     pub market_state: Option<String>,
@@ -88,6 +92,9 @@ pub struct Stock {
     /// P/E divided by expected earnings growth.
     pub peg_ratio: Option<f64>,
     /// Price divided by `book_value` (P/B, or P/VP in Brazil). Check `balance_sheet_date` first.
+    ///
+    /// `None` when the company reports in another currency than its price, as Yahoo mixes the
+    /// two: it gives 1231 for `ASML`. So are `book_value` and `enterprise_value`.
     pub price_to_book: Option<f64>,
     /// Book value per share. Check `balance_sheet_date` first.
     pub book_value: Option<f64>,
@@ -108,6 +115,8 @@ pub struct Stock {
     pub trailing_dividend_rate: Option<f64>,
     /// `trailing_dividend_rate` over `price`, as a fraction: `0.1136` is 11.36%. This is the
     /// yield (DY) that Brazilian sites usually show.
+    ///
+    /// It can change a lot overnight, when a large payment turns a year old and stops counting.
     pub trailing_dividend_yield: Option<f64>,
     /// Dividend per share Yahoo projects for the next year, in `currency`. See the warning
     /// on `dividend_yield`.
@@ -120,7 +129,15 @@ pub struct Stock {
     /// Use `trailing_dividend_yield` for Brazilian stocks.
     /// Funds report [`Fund::distribution_yield`] instead.
     pub dividend_yield: Option<f64>,
-    /// Share of earnings paid as dividends, as a fraction.
+    /// Dividends over earnings in the year up to `balance_sheet_date`, as a fraction: `0.53` is
+    /// 53%. Both cover the same 12 months, unlike `trailing_dividend_yield`. Above 1 when the
+    /// company paid more than it earned.
+    ///
+    /// Filled in along with `trailing_dividend_rate`, unless there was no profit or the
+    /// balance sheet is over a year old.
+    pub trailing_payout_ratio: Option<f64>,
+    /// Share of earnings paid as dividends according to Yahoo, as a fraction. It can be far off:
+    /// 11% for `BBAS3.SA` when it was 34%. Prefer `trailing_payout_ratio`.
     pub payout_ratio: Option<f64>,
     /// Latest known ex-dividend date: buyers from this day on do not get that dividend.
     /// It can be in the past or the future.
@@ -137,6 +154,69 @@ pub struct Stock {
     /// Fund details; `None` for anything that is not a fund, and for the funds Yahoo
     /// labels `EQUITY`, as it has no such details for them.
     pub fund: Option<Fund>,
+}
+
+impl Stock {
+    /// The currency of the amounts Yahoo does not give in pence or cents, and how many units
+    /// of `currency` make one of it.
+    pub(crate) fn main_currency(&self) -> (Option<&str>, f64) {
+        match self.currency.as_deref() {
+            Some("GBp") => (Some("GBP"), 100.0),
+            Some("ZAc") => (Some("ZAR"), 100.0),
+            Some("ILA") => (Some("ILS"), 100.0),
+            currency => (currency, 1.0),
+        }
+    }
+
+    /// Corrects or drops the figures that Yahoo calculates from two currencies.
+    pub(crate) fn fix_mixed_currencies(&mut self) {
+        let (currency, units) = self.main_currency();
+        let reported = self.financials.as_ref().and_then(|f| f.currency.as_deref());
+        if reported.is_some() && reported != currency {
+            self.price_to_book = None;
+            self.book_value = None;
+            self.enterprise_value = None;
+        } else {
+            self.price_to_book = self.price_to_book.map(|ratio| ratio / units);
+        }
+    }
+
+    /// The end of the year of earnings to compare dividends with, if it is recent.
+    fn earnings_year_end(&self, today: Date) -> Option<Date> {
+        self.balance_sheet_date
+            .filter(|end| *end <= today && *end >= today.saturating_sub(1.year()))
+    }
+
+    /// The first day whose dividends [`add_dividends`](Self::add_dividends) needs.
+    pub(crate) fn dividends_needed_since(&self, today: Date) -> Date {
+        let last_day = self.earnings_year_end(today).unwrap_or(today);
+        last_day.saturating_sub(1.year())
+    }
+
+    /// Fills in the `trailing_` dividend fields.
+    pub(crate) fn add_dividends(&mut self, dividends: &[Dividend], today: Date) {
+        let paid_in_year_to = |end: Date| {
+            let start = end.saturating_sub(1.year());
+            dividends
+                .iter()
+                .filter(|dividend| dividend.date > start && dividend.date <= end)
+                .fold(0.0, |total, dividend| total + dividend.amount)
+        };
+        let paid = paid_in_year_to(today);
+        self.trailing_dividend_rate = Some(paid);
+        self.trailing_dividend_yield = (self.price > 0.0).then(|| paid / self.price);
+
+        // `trailing_eps` is in pounds when dividends are in pence. The P/E has no unit, so it
+        // gives the earnings in the currency of the price, and is missing after a loss.
+        let earnings = self
+            .trailing_pe
+            .filter(|pe| *pe > 0.0)
+            .map(|pe| self.price / pe);
+        self.trailing_payout_ratio = self
+            .earnings_year_end(today)
+            .zip(earnings)
+            .map(|(end, earnings)| paid_in_year_to(end) / earnings);
+    }
 }
 
 /// Price returns up to [`as_of`](Returns::as_of), not annualized and without dividends.
@@ -410,4 +490,76 @@ pub struct Split {
     pub numerator: f64,
     /// Shares before the split.
     pub denominator: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn stock(fields: Value) -> Stock {
+        let mut stock = json!({"symbol": "X", "price": 100.0});
+        stock
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        serde_json::from_value(stock).unwrap()
+    }
+
+    #[test]
+    fn payout_covers_the_year_of_the_earnings() {
+        let today = date(2026, 12, 18);
+        let dividends = [
+            (date(2025, 9, 30), 50.0), // before both years
+            (date(2025, 12, 10), 2.0), // only in the year of the earnings
+            (date(2026, 6, 19), 1.0),  // in both
+            (date(2026, 12, 1), 4.0),  // only in the last 12 months
+        ]
+        .map(|(date, amount)| Dividend { date, amount });
+
+        // Earnings of 10 in the currency of the price, whatever `trailing_eps` says.
+        let mut pence = stock(json!({
+            "currency": "GBp", "trailing_eps": 0.1, "trailing_pe": 10.0,
+            "balance_sheet_date": "2026-09-30"
+        }));
+        assert_eq!(pence.dividends_needed_since(today), date(2025, 9, 30));
+        pence.add_dividends(&dividends, today);
+        assert_eq!(pence.trailing_dividend_rate, Some(5.0));
+        assert_eq!(pence.trailing_dividend_yield, Some(0.05));
+        assert_eq!(pence.trailing_payout_ratio, Some(0.3));
+
+        for unknown in [
+            json!({"trailing_eps": -1.0, "balance_sheet_date": "2026-09-30"}),
+            json!({"trailing_pe": 10.0, "balance_sheet_date": "2023-12-31"}),
+            json!({"trailing_pe": 10.0}),
+        ] {
+            let mut stock = stock(unknown);
+            stock.add_dividends(&dividends, today);
+            assert_eq!(stock.trailing_dividend_yield, Some(0.05));
+            assert_eq!(stock.trailing_payout_ratio, None);
+        }
+    }
+
+    #[test]
+    fn mixed_currencies_do_not_give_a_wrong_price_to_book() {
+        let price_to_book = |price: &str, statements: &str| {
+            let mut stock = stock(json!({
+                "currency": price, "price_to_book": 114.63, "book_value": 0.801,
+                "enterprise_value": 1.0, "financials": {"currency": statements}
+            }));
+            stock.fix_mixed_currencies();
+            assert_eq!(stock.book_value.is_some(), stock.price_to_book.is_some());
+            assert_eq!(
+                stock.enterprise_value.is_some(),
+                stock.price_to_book.is_some()
+            );
+            stock.price_to_book
+        };
+        assert_eq!(price_to_book("BRL", "BRL"), Some(114.63));
+        assert_eq!(price_to_book("GBp", "GBP"), Some(114.63 / 100.0));
+        assert_eq!(price_to_book("GBp", "EUR"), None);
+        assert_eq!(price_to_book("USD", "EUR"), None);
+    }
 }

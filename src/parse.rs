@@ -34,7 +34,7 @@ pub(crate) fn stock(html: &str) -> Result<Stock, Error> {
     let detail = Module(&summary["summaryDetail"]);
     let stats = Module(&summary["defaultKeyStatistics"]);
 
-    Ok(Stock {
+    let mut stock = Stock {
         symbol: price
             .string("symbol")
             .ok_or_else(|| Error::Parse("quote data has no symbol".into()))?,
@@ -80,9 +80,10 @@ pub(crate) fn stock(html: &str) -> Result<Stock, Error> {
         enterprise_value: stats.float("enterpriseValue"),
         balance_sheet_date: stats.date("mostRecentQuarter"),
 
-        // These two come from the history page.
+        // These three come from the history page.
         trailing_dividend_rate: None,
         trailing_dividend_yield: None,
+        trailing_payout_ratio: None,
         dividend_rate: detail.float("dividendRate"),
         dividend_yield: detail.float("dividendYield"),
         payout_ratio: detail.float("payoutRatio"),
@@ -98,7 +99,9 @@ pub(crate) fn stock(html: &str) -> Result<Stock, Error> {
         profile: profile(&summary["summaryProfile"]).or_else(|| profile(&summary["assetProfile"])),
         financials: financials(&summary["financialData"]),
         fund: fund(summary),
-    })
+    };
+    stock.fix_mixed_currencies();
+    Ok(stock)
 }
 
 /// The JSON around an embedded API response, which is itself JSON inside a string.

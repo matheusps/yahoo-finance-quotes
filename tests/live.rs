@@ -35,7 +35,22 @@ async fn dividends_paid() {
         let stock = result.unwrap();
         let paid = stock.trailing_dividend_yield.unwrap();
         assert!((0.005..0.5).contains(&paid), "{} {paid}", stock.symbol);
+        if stock.symbol == "ITUB4.SA" {
+            let payout = stock.trailing_payout_ratio.unwrap();
+            assert!((0.05..3.0).contains(&payout), "payout {payout}");
+        }
     }
+}
+
+#[tokio::test]
+#[ignore = "needs network"]
+async fn mixed_currencies() {
+    let yahoo = YahooFinance::new().unwrap();
+    // Priced in dollars, reports in euros.
+    assert_eq!(yahoo.stock("ASML").await.unwrap().price_to_book, None);
+    // Priced in pence, reports in pounds.
+    let lloyds = yahoo.stock("LLOY.L").await.unwrap().price_to_book.unwrap();
+    assert!((0.1..10.0).contains(&lloyds), "{lloyds}");
 }
 
 #[tokio::test]

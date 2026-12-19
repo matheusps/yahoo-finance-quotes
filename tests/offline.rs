@@ -93,7 +93,9 @@ async fn serve_many() -> (YahooFinance, Arc<Load>) {
                     _ => (
                         "200 OK",
                         quote_page(json!({
-                            "price": {"symbol": symbol, "regularMarketPrice": {"raw": 1.5}}
+                            "price": {"symbol": symbol, "regularMarketPrice": {"raw": 1.5}},
+                            "summaryDetail": {"trailingPE": {"raw": 5.0}},
+                            "defaultKeyStatistics": {"mostRecentQuarter": {"raw": two_months_ago()}}
                         })),
                     ),
                 };
@@ -344,6 +346,13 @@ async fn fetches_many_in_order_within_the_limit() {
     assert_eq!(load.peak.load(SeqCst), 2);
 }
 
+fn two_months_ago() -> i64 {
+    let today = Offset::UTC.to_datetime(Timestamp::now()).date();
+    let date = today.saturating_sub(2.months());
+    let midnight = date.to_datetime(jiff::civil::Time::midnight());
+    Offset::UTC.to_timestamp(midnight).unwrap().as_second()
+}
+
 /// A dividend 13 months ago and two within the last 12.
 fn dividends_page() -> String {
     let today = Offset::UTC.to_datetime(Timestamp::now()).date();
@@ -372,6 +381,8 @@ async fn adds_up_dividends_of_the_last_12_months() {
     assert!((stock.trailing_dividend_rate.unwrap() - 0.3).abs() < 1e-9);
     assert!((stock.trailing_dividend_yield.unwrap() - 0.2).abs() < 1e-9);
     assert_eq!(stock.indicator(dy, Language::PtBr).unwrap().text, "20,00%");
+    // 0.05 and 9.0 fall in the year of the earnings, which are 1.5 / 5.0.
+    assert!((stock.trailing_payout_ratio.unwrap() - 9.05 / 0.3).abs() < 1e-9);
     assert_eq!(load.total.load(SeqCst), 4);
 }
 

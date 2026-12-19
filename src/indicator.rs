@@ -171,7 +171,7 @@ impl Indicator {
 impl Stock {
     /// One indicator, named and formatted for `language`; `None` when there is no value.
     ///
-    /// For the dividend yield (DY) of a stock, get it with
+    /// For the dividend yield (DY) and payout of a stock, get it with
     /// [`stock_with_dividends`](crate::YahooFinance::stock_with_dividends).
     pub fn indicator(
         &self,
@@ -207,6 +207,11 @@ impl Stock {
     /// An amount in the currency of the price.
     fn money(&self, amount: Option<f64>) -> Option<Reading<'_>> {
         Some(Reading::Money(amount?, self.currency.as_deref()))
+    }
+
+    /// An amount in pounds when the price is in pence.
+    fn main_money(&self, amount: Option<f64>) -> Option<Reading<'_>> {
+        Some(Reading::Money(amount?, self.main_currency().0))
     }
 
     /// An amount from the company's statements, which have their own currency.
@@ -322,7 +327,7 @@ indicators! {
         let fund = s.fund.as_ref().and_then(|fund| fund.distribution_yield);
         Some(Reading::Percent(s.trailing_dividend_yield.or(fund)?))
     }, {
-        pt_br: "Dividend Yield", "Dividendos pagos nos últimos 12 meses sobre o preço atual.",
+        pt_br: "Dividend Yield", "Dividendos pagos nos últimos 12 meses sobre o preço atual. Pode mudar muito de um dia para o outro, quando um pagamento grande completa um ano e sai da conta.",
         ["DY", "yield", "DY 12 meses", "rendimento de dividendos", "retorno em dividendos"]
     }
     TrailingDividendRate "trailing_dividend_rate" |s| s.money(s.trailing_dividend_rate), {
@@ -333,23 +338,27 @@ indicators! {
         pt_br: "Dividend Yield projetado", "Projeção do Yahoo para o próximo ano. Costuma ignorar dividendos e JCP extraordinários e ficar muito abaixo do real em ações brasileiras; prefira o Dividend Yield de 12 meses.",
         ["DY projetado", "yield projetado"]
     }
-    DividendRate "dividend_rate" |s| s.money(s.dividend_rate), {
+    DividendRate "dividend_rate" |s| s.main_money(s.dividend_rate), {
         pt_br: "Dividendo anual projetado", "Projeção do Yahoo por ação ou cota para o próximo ano. Costuma ignorar dividendos e JCP extraordinários.",
         ["dividendo projetado"]
     }
+    TrailingPayoutRatio "trailing_payout_ratio" |s| Some(Reading::Percent(s.trailing_payout_ratio?)), {
+        pt_br: "Payout", "Parte do lucro paga em dividendos e JCP nos 12 meses até o último balanço. Acima de 100%, a empresa pagou mais do que lucrou.",
+        ["payout ratio", "índice de payout", "percentual do lucro distribuído"]
+    }
     PayoutRatio "payout_ratio" |s| Some(Reading::Percent(s.payout_ratio?)), {
-        pt_br: "Payout", "Parte do lucro distribuída em dividendos.",
-        ["índice de payout", "percentual do lucro distribuído"]
+        pt_br: "Payout do Yahoo", "Payout calculado pelo Yahoo, que pode estar bem errado; prefira o Payout.",
+        ["payout segundo o Yahoo"]
     }
     ExDividendDate "ex_dividend_date" |s| Some(Reading::Date(s.ex_dividend_date?)), {
         pt_br: "Data ex-dividendos", "Quem compra a partir desta data não recebe o dividendo. A data com é o pregão anterior.",
         ["data ex", "data ex-dividendo"]
     }
-    TrailingEps "trailing_eps" |s| s.money(s.trailing_eps), {
+    TrailingEps "trailing_eps" |s| s.main_money(s.trailing_eps), {
         pt_br: "LPA", "Lucro por ação dos últimos 12 meses. Depende da data do último balanço.",
         ["lucro por ação", "lucro por cota"]
     }
-    BookValue "book_value" |s| s.money(s.book_value), {
+    BookValue "book_value" |s| s.main_money(s.book_value), {
         pt_br: "VPA", "Valor patrimonial por ação ou cota. Depende da data do último balanço, que em FIIs pode ser de anos atrás.",
         ["valor patrimonial por ação", "valor patrimonial por cota", "VP por cota"]
     }
@@ -357,11 +366,11 @@ indicators! {
         pt_br: "Data do último balanço", "Fim do último trimestre com balanço no Yahoo. Se for antiga, desconfie de P/L, P/VP, LPA, VPA, ROE e margens.",
         ["último balanço", "data do balanço", "data-base do balanço"]
     }
-    MarketCap "market_cap" |s| s.money(s.market_cap.map(|cap| cap as f64)), {
+    MarketCap "market_cap" |s| s.main_money(s.market_cap.map(|cap| cap as f64)), {
         pt_br: "Valor de mercado", "Valor total da empresa ou do fundo na bolsa, somando todas as classes de ações.",
         ["capitalização de mercado", "market cap", "capitalização"]
     }
-    EnterpriseValue "enterprise_value" |s| s.money(s.enterprise_value), {
+    EnterpriseValue "enterprise_value" |s| s.main_money(s.enterprise_value), {
         pt_br: "Valor da firma", "Valor de mercado mais dívida, menos caixa.",
         ["EV", "valor da empresa"]
     }
@@ -426,7 +435,7 @@ indicators! {
         pt_br: "P/L projetado", "Preço dividido pelo lucro por ação que os analistas esperam.",
         ["P/L futuro", "P/L estimado"]
     }
-    ForwardEps "forward_eps" |s| s.money(s.forward_eps), {
+    ForwardEps "forward_eps" |s| s.main_money(s.forward_eps), {
         pt_br: "LPA projetado", "Lucro por ação que os analistas esperam.", ["LPA futuro", "LPA estimado"]
     }
     PegRatio "peg_ratio" |s| Some(Reading::Ratio(s.peg_ratio?)), {
